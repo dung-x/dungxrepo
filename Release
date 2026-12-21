@@ -6,16 +6,16 @@ Codename: ios
 Architectures: iphoneos-arm64
 Components: main
 Description: Sileo/Cydia package repository for dungxrepo
-Date: Sun, 20 Dec 2026 03:33:58 UTC
+Date: Mon, 21 Dec 2026 03:52:20 UTC
 MD5Sum:
  d41d8cd98f00b204e9800998ecf8427e 0 Packages
- a92fbebd2e6491f256c1dd52b9146a91 29 Packages.gz
+ a18fb6d67f93d5f42891708b25147804 29 Packages.gz
  4059d198768f9f8dc9372dc1c54bc3c3 14 Packages.bz2
 SHA1:
  da39a3ee5e6b4b0d3255bfef95601890afd80709 0 Packages
- 5d5add59a813efc2685cecfed0379d255613af76 29 Packages.gz
+ b96b69c38e0cf2aa212b2223db3540e188c40f19 29 Packages.gz
  64a543afbb5f4bf728636bdcbbe7a2ed0804adc2 14 Packages.bz2
 SHA256:
  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 Packages
- 0b416f8723e77f5d0148b34f23ad82bf98827d3cc437ebcd6a92a0a639ec963f 29 Packages.gz
+ 24f8e658c181e945b21e9dd37aa53e5205792096572efe6ac894f1960ad63e61 29 Packages.gz
  d3dda84eb03b9738d118eb2be78e246106900493c0ae07819ad60815134a8058 14 Packages.bz2
