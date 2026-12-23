@@ -1,112 +1,136 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
-DEBS_DIR="$REPO_DIR/debs"
-PACKAGES_FILE="$REPO_DIR/Packages"
-RELEASE_FILE="$REPO_DIR/Release"
+export REPO_DIR
 
-# Start fresh
-rm -f "$DEBS_DIR"/*.deb
-> "$PACKAGES_FILE"
+exec python3 - <<'PY'
+import bz2
+import gzip
+import hashlib
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
 
-for deb in "$DEBS_DIR"/*.deb; do
-    [ -f "$deb" ] || continue
+repo = Path(os.environ["REPO_DIR"])
+debs_dir = repo / "debs"
+packages_file = repo / "Packages"
+release_file = repo / "Release"
 
-    debname=$(basename "$deb")
-    size=$(stat -c%s "$deb" 2>/dev/null || stat -f%z "$deb" 2>/dev/null)
-    md5=$(md5sum "$deb" 2>/dev/null | cut -d' ' -f1 || md5 -q "$deb" 2>/dev/null)
-    sha1=$(sha1sum "$deb" 2>/dev/null | cut -d' ' -f1 || shasum -a 1 "$deb" 2>/dev/null | cut -d' ' -f1)
-    sha256=$(sha256sum "$deb" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$deb" 2>/dev/null | cut -d' ' -f1)
+debs_dir.mkdir(parents=True, exist_ok=True)
+debs = sorted(debs_dir.glob("*.deb"), key=lambda p: p.name)
+if not debs:
+    print("Warning: no .deb files found in debs/", file=sys.stderr)
 
-    control=$(dpkg-deb -I "$deb" 2>/dev/null || true)
 
-    get_field() {
-        echo "$control" | awk -v f="$1: " '$0 ~ f {sub(f, ""); print}' | head -1
-    }
+def parse_control(text: str) -> dict:
+    """Parse one deb control stanza, preserving continuation lines."""
+    fields: dict = {}
+    current = None
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        if raw[0] in " \t" and current is not None:
+            fields[current] += "\n" + raw
+        elif ":" in raw:
+            key, value = raw.split(":", 1)
+            current = key.strip().lower()
+            fields[current] = value.strip()
+        else:
+            current = None
+    return fields
 
-    package=$(get_field "Package")
-    name=$(get_field "Name")
-    version=$(get_field "Version")
-    arch=$(get_field "Architecture")
-    maintainer=$(get_field "Maintainer")
-    depends=$(get_field "Depends")
-    section=$(get_field "Section")
-    description=$(get_field "Description")
 
-    cat >> "$PACKAGES_FILE" <<EOF
-Package: $package
-Name: $name
-Version: $version
-Architecture: $arch
-Maintainer: $maintainer
-Depends: $depends
-Section: $section
-Description: $description
-Filename: debs/$debname
-Size: $size
-MD5sum: $md5
-SHA1: $sha1
-SHA256: $sha256
+def field_values(path: Path) -> dict:
+    out = subprocess.run(
+        ["dpkg-deb", "-f", str(path)],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    ).stdout
+    return parse_control(out)
 
-EOF
-done
 
-# Compress Packages
-gzip -k -f "$PACKAGES_FILE"
-bzip2 -k -f "$PACKAGES_FILE" 2>/dev/null || true
+def add_multiline_fields(lines: list, name: str, value: str, default: str = "") -> None:
+    value = (value or default).strip()
+    if not value:
+        return
+    parts = value.splitlines()
+    lines.append(f"{name}: {parts[0]}")
+    for extra in parts[1:]:
+        lines.append(extra if extra.startswith((" ", "\t")) else " " + extra)
 
-# Compute checksums for Release file
-get_checksums() {
-    local file="$1"
-    local size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file" 2>/dev/null)
-    local md5=$(md5sum "$file" 2>/dev/null | cut -d' ' -f1 || md5 -q "$file" 2>/dev/null)
-    local sha1=$(sha1sum "$file" 2>/dev/null | cut -d' ' -f1 || shasum -a 1 "$file" 2>/dev/null | cut -d' ' -f1)
-    local sha256=$(sha256sum "$file" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$file" 2>/dev/null | cut -d' ' -f1)
-    echo "$md5 $size $file"
-    echo "$sha1 $size $file"
-    echo "$sha256 $size $file"
-}
 
-packages_md5=$(get_checksums "$PACKAGES_FILE" | head -1 | cut -d' ' -f1)
-packages_size=$(stat -c%s "$PACKAGES_FILE" 2>/dev/null || stat -f%z "$PACKAGES_FILE" 2>/dev/null)
-packages_gz_md5=$(md5sum "$PACKAGES_FILE.gz" 2>/dev/null | cut -d' ' -f1 || md5 -q "$PACKAGES_FILE.gz" 2>/dev/null)
-packages_gz_size=$(stat -c%s "$PACKAGES_FILE.gz" 2>/dev/null || stat -f%z "$PACKAGES_FILE.gz" 2>/dev/null)
-packages_bz2_md5=$(md5sum "$PACKAGES_FILE.bz2" 2>/dev/null | cut -d' ' -f1 || md5 -q "$PACKAGES_FILE.bz2" 2>/dev/null)
-packages_bz2_size=$(stat -c%s "$PACKAGES_FILE.bz2" 2>/dev/null || stat -f%z "$PACKAGES_FILE.bz2" 2>/dev/null)
+stanzas = []
+for deb in debs:
+    fields = field_values(deb)
+    package = fields.get("package", "")
+    version = fields.get("version", "")
+    arch = fields.get("architecture", "")
+    if not package or not version or not arch:
+        raise SystemExit(f"ERROR: {deb.name} is missing Package/Version/Architecture in control")
 
-packages_sha1=$(sha1sum "$PACKAGES_FILE" 2>/dev/null | cut -d' ' -f1 || shasum -a 1 "$PACKAGES_FILE" 2>/dev/null | cut -d' ' -f1)
-packages_gz_sha1=$(sha1sum "$PACKAGES_FILE.gz" 2>/dev/null | cut -d' ' -f1 || shasum -a 1 "$PACKAGES_FILE.gz" 2>/dev/null | cut -d' ' -f1)
-packages_bz2_sha1=$(sha1sum "$PACKAGES_FILE.bz2" 2>/dev/null | cut -d' ' -f1 || shasum -a 1 "$PACKAGES_FILE.bz2" 2>/dev/null | cut -d' ' -f1)
+    data = deb.read_bytes()
+    lines = [f"Package: {package}"]
+    if fields.get("name"):
+        lines.append(f"Name: {fields['name']}")
+    lines.append(f"Version: {version}")
+    lines.append(f"Architecture: {arch}")
+    for key, label in (("maintainer", "Maintainer"), ("author", "Author")):
+        if fields.get(key):
+            add_multiline_fields(lines, label, fields[key])
+    for key, label in (("depends", "Depends"), ("pre-depends", "Pre-Depends"), ("section", "Section")):
+        if fields.get(key):
+            lines.append(f"{label}: {fields[key]}")
+    if fields.get("description"):
+        add_multiline_fields(lines, "Description", fields["description"])
+    else:
+        lines.append(f"Description: {package}")
+    lines.append(f"Filename: debs/{deb.name}")
+    lines.append(f"Size: {len(data)}")
+    lines.append(f"MD5sum: {hashlib.md5(data).hexdigest()}")
+    lines.append(f"SHA1: {hashlib.sha1(data).hexdigest()}")
+    lines.append(f"SHA256: {hashlib.sha256(data).hexdigest()}")
+    stanzas.append("\n".join(lines))
 
-packages_sha256=$(sha256sum "$PACKAGES_FILE" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$PACKAGES_FILE" 2>/dev/null | cut -d' ' -f1)
-packages_gz_sha256=$(sha256sum "$PACKAGES_FILE.gz" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$PACKAGES_FILE.gz" 2>/dev/null | cut -d' ' -f1)
-packages_bz2_sha256=$(sha256sum "$PACKAGES_FILE.bz2" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$PACKAGES_FILE.bz2" 2>/dev/null | cut -d' ' -f1)
+packages_text = "\n\n".join(stanzas) + ("\n" if stanzas else "")
+packages_bytes = packages_text.encode("utf-8")
+packages_file.write_bytes(packages_bytes)
 
-date=$(date -u "+%a, %d %b %Y %H:%M:%S %Z" 2>/dev/null || date -u)
-cat > "$RELEASE_FILE" <<EOF
-Origin: dungxrepo
-Label: dungxrepo
-Suite: stable
-Version: 1.0
-Codename: ios
-Architectures: iphoneos-arm64
-Components: main
-Description: Sileo/Cydia package repository for dungxrepo
-Date: $date
-MD5Sum:
- $packages_md5 $packages_size Packages
- $packages_gz_md5 $packages_gz_size Packages.gz
- $packages_bz2_md5 $packages_bz2_size Packages.bz2
-SHA1:
- $packages_sha1 $packages_size Packages
- $packages_gz_sha1 $packages_gz_size Packages.gz
- $packages_bz2_sha1 $packages_bz2_size Packages.bz2
-SHA256:
- $packages_sha256 $packages_size Packages
- $packages_gz_sha256 $packages_gz_size Packages.gz
- $packages_bz2_sha256 $packages_bz2_size Packages.bz2
-EOF
+gz_name = "Packages.gz"
+bz2_name = "Packages.bz2"
+gz_bytes = gzip.compress(packages_bytes, compresslevel=9, mtime=0)
+bz2_bytes = bz2.compress(packages_bytes, compresslevel=9)
+(repo / gz_name).write_bytes(gz_bytes)
+(repo / bz2_name).write_bytes(bz2_bytes)
 
-echo "Packages index generated at $PACKAGES_FILE"
-echo "Release file generated at $RELEASE_FILE"
+artifacts = [
+    ("Packages", packages_bytes),
+    (gz_name, gz_bytes),
+    (bz2_name, bz2_bytes),
+]
+
+date = time.strftime("%a, %d %b %Y %H:%M:%S UTC", time.gmtime())
+release_lines = [
+    "Origin: dungxrepo",
+    "Label: dungxrepo",
+    "Suite: stable",
+    "Version: 1.0",
+    "Codename: ios",
+    "Architectures: iphoneos-arm iphoneos-arm64 iphoneos-arm64e",
+    "Components: main",
+    "Description: Sileo/Cydia package repository for dungxrepo",
+    f"Date: {date}",
+]
+for title, algorithm in (("MD5Sum", "md5"), ("SHA1", "sha1"), ("SHA256", "sha256")):
+    release_lines.append(f"{title}:")
+    for name, data in artifacts:
+        digest = hashlib.new(algorithm, data).hexdigest()
+        release_lines.append(f" {digest} {len(data)} {name}")
+
+release_file.write_text("\n".join(release_lines) + "\n", encoding="utf-8")
+print(f"Indexed {len(stanzas)} package(s) into {packages_file} and {release_file}")
+PY
