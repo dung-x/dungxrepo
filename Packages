@@ -1,3 +1,48 @@
+Package: com.backked.backked-roothide
+Name: Backked (RootHide)
+Version: 0.1.0-1
+Architecture: iphoneos-arm64e
+Maintainer: dung-x
+Author: dung-x
+Depends: mobilesubstrate
+Section: Tweaks
+Description: Local backup and restore for installed tweaks, APT sources and tweak preferences. RootHide build for iOS 12+.
+Filename: debs/com.backked.backked-roothide_0.1.0-1_iphoneos-arm64e.deb
+Size: 167016
+MD5sum: 23143b1b98e45b4a777729344df76d31
+SHA1: 40b4ebbd7df484b7eea766dcb408f1c026794ebd
+SHA256: 59d96ce909cac0b83a241608fbcfe1988525fb92f0fae44b0d63a036e5878b33
+
+Package: com.backked.backked-rootless
+Name: Backked (Rootless)
+Version: 0.1.0-1
+Architecture: iphoneos-arm64
+Maintainer: dung-x
+Author: dung-x
+Depends: mobilesubstrate
+Section: Tweaks
+Description: Local backup and restore for installed tweaks, APT sources and tweak preferences. Rootless build for iOS 12+.
+Filename: debs/com.backked.backked-rootless_0.1.0-1_iphoneos-arm64.deb
+Size: 167044
+MD5sum: e011bc263f85391f4ff9bf69a0287c13
+SHA1: 40aedd8ea0d3a1715397efd4bea143a02367b143
+SHA256: bd76fcedf32930e49a787dfbf6bca85e077e8b38eb26a0945fd091182f6b7a3a
+
+Package: com.backked.backked
+Name: Backked
+Version: 0.1.0-1
+Architecture: iphoneos-arm
+Maintainer: dung-x
+Author: dung-x
+Depends: mobilesubstrate
+Section: Tweaks
+Description: Local backup and restore for installed tweaks, APT sources and tweak preferences. Rootful build for iOS 12+.
+Filename: debs/com.backked.backked_0.1.0-1_iphoneos-arm.deb
+Size: 166836
+MD5sum: 486e678e483d702e331e821d2ac24d4f
+SHA1: f60894ad7181193490db09558acd35083a15688d
+SHA256: 5b17f654e4174c9668db5df62aff05ef002730f630245d60def5764df9ad3a00
+
 Package: dungx.wifibruter-roothide
 Name: WiFiBruter (Roothide)
 Version: 1.6-1-1
